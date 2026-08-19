@@ -169,7 +169,13 @@ func sortSmartCandidates(nodes []domain.ProxyNodeRead, sourceLatency bool) {
 		sessionScore := 1 - normalize(sessions[i], sessionsMin, sessionsMax)
 		reliabilityScore := observedReliability(n)
 		failurePenalty := consecutiveFailurePenalty(n.ConsecutiveFailures)
-		scores[n.ID] = 0.35*latencyScore + 0.30*speedScore + 0.10*sessionScore + 0.25*reliabilityScore - failurePenalty
+
+		// Reliability is both a quality signal and a confidence multiplier. This
+		// prevents excellent provider metadata from overwhelming substantial
+		// observed failures, while preserving the relative performance ranking
+		// for nodes with comparable histories.
+		performanceScore := 0.35*latencyScore + 0.30*speedScore + 0.10*sessionScore
+		scores[n.ID] = (performanceScore+0.25*reliabilityScore)*reliabilityScore - failurePenalty
 	}
 	sort.SliceStable(nodes, func(i, j int) bool {
 		if scores[nodes[i].ID] != scores[nodes[j].ID] {

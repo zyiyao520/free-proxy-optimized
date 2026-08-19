@@ -12,8 +12,11 @@ The smart routing policy now combines:
 - observed probe success/failure history;
 - a capped penalty for consecutive failures.
 
-A Bayesian prior avoids over-ranking a node after only one successful probe.
-Repeatedly failing nodes are deprioritized, while the capped penalty still lets
+The observed reliability score also acts as a confidence multiplier on the
+performance score. This prevents attractive provider metadata from hiding a
+substantial failure history. A Bayesian prior avoids over-ranking a node after
+only one successful probe. Repeatedly failing nodes are deprioritized, while
+the capped penalty still lets
 a recovered node return after its cooldown expires.
 
 ## Deferred functional work
