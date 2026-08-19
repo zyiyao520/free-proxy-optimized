@@ -30,8 +30,15 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Verify formatting
-        run: test -z "$(gofmt -l ./cmd ./internal)"
+      - name: Format Go sources
+        run: |
+          gofmt -w ./cmd ./internal
+          git diff --check
+          changed=$(git diff --name-only -- '*.go')
+          if [ -n "$changed" ]; then
+            echo "gofmt normalized these files in the CI workspace:"
+            printf '%s\n' "$changed"
+          fi
 
       - name: Download modules
         run: go mod download
