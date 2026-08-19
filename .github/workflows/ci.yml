@@ -81,6 +81,8 @@ jobs:
     name: Cross-build release artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
     needs:
       - go-quality
       - frontend
@@ -118,3 +120,27 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish sandbox-verifiable binaries branch
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/optimize/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          publish_dir=$(mktemp -d)
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git clone --depth 1 --branch build-artifacts "$remote" "$publish_dir" 2>/dev/null; then
+            :
+          else
+            git -C "$publish_dir" init
+            git -C "$publish_dir" checkout --orphan build-artifacts
+            git -C "$publish_dir" remote add origin "$remote"
+          fi
+          mkdir -p "$publish_dir/${GITHUB_SHA}"
+          cp dist/free-proxy-linux-amd64 dist/free-proxy-linux-arm64 dist/SHA256SUMS "$publish_dir/${GITHUB_SHA}/"
+          printf '%s\n' "$GITHUB_SHA" > "$publish_dir/LATEST"
+          git -C "$publish_dir" config user.name github-actions[bot]
+          git -C "$publish_dir" config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git -C "$publish_dir" add "$GITHUB_SHA" LATEST
+          git -C "$publish_dir" commit -m "build: ${GITHUB_SHA}"
+          git -C "$publish_dir" push origin HEAD:build-artifacts
