@@ -125,9 +125,10 @@ func SortCandidates(nodes []domain.ProxyNodeRead, settings domain.ProxySettings)
 }
 
 // sortSmartCandidates ranks the pool using relative scores so latency,
-// advertised speed, and VPN Gate session count contribute without their raw
-// units overwhelming one another. Latency and speed carry 40% each; lower
-// session count carries the remaining 20%.
+// advertised speed, VPN Gate session count, and observed reliability contribute
+// without their raw units overwhelming one another. Live observations take
+// precedence over provider-advertised metadata, and repeated failures are
+// penalized so a momentarily fast but unstable node is not selected repeatedly.
 func sortSmartCandidates(nodes []domain.ProxyNodeRead, sourceLatency bool) {
 	if len(nodes) < 2 {
 		return
@@ -166,7 +167,9 @@ func sortSmartCandidates(nodes []domain.ProxyNodeRead, sourceLatency bool) {
 		latencyScore := 1 - normalize(latencies[i], latMin, latMax)
 		speedScore := normalize(speeds[i], speedMin, speedMax)
 		sessionScore := 1 - normalize(sessions[i], sessionsMin, sessionsMax)
-		scores[n.ID] = 0.4*latencyScore + 0.4*speedScore + 0.2*sessionScore
+		reliabilityScore := observedReliability(n)
+		failurePenalty := consecutiveFailurePenalty(n.ConsecutiveFailures)
+		scores[n.ID] = 0.35*latencyScore + 0.30*speedScore + 0.10*sessionScore + 0.25*reliabilityScore - failurePenalty
 	}
 	sort.SliceStable(nodes, func(i, j int) bool {
 		if scores[nodes[i].ID] != scores[nodes[j].ID] {
@@ -174,6 +177,29 @@ func sortSmartCandidates(nodes []domain.ProxyNodeRead, sourceLatency bool) {
 		}
 		return nodes[i].ID < nodes[j].ID
 	})
+}
+
+// observedReliability uses a small Bayesian prior so a node with one successful
+// probe does not outrank a node that has remained healthy over many probes.
+func observedReliability(n domain.ProxyNodeRead) float64 {
+	const priorSuccesses = 2.0
+	const priorFailures = 1.0
+	successes := float64(n.SuccessCount)
+	failures := float64(n.FailureCount)
+	return (successes + priorSuccesses) / (successes + failures + priorSuccesses + priorFailures)
+}
+
+// consecutiveFailurePenalty grows quickly for repeated failures while remaining
+// capped so a recovered node can become eligible again after its cooldown.
+func consecutiveFailurePenalty(failures int) float64 {
+	if failures <= 0 {
+		return 0
+	}
+	penalty := 0.08 * float64(failures)
+	if penalty > 0.32 {
+		return 0.32
+	}
+	return penalty
 }
 
 func smartLatency(n domain.ProxyNodeRead, sourceLatency bool) float64 {

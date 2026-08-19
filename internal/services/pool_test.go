@@ -88,3 +88,32 @@ func TestSortCandidatesSmart(t *testing.T) {
 		t.Fatalf("smart policy should balance latency, speed, and sessions, got %s", nodes[0].ID)
 	}
 }
+
+func TestSortCandidatesSmartPrefersObservedReliability(t *testing.T) {
+	nodes := []domain.ProxyNodeRead{
+		{ID: "unstable", LatencyMS: 10, SourceSpeedBPS: 9000, SourceSessions: 1, SuccessCount: 1, FailureCount: 8, ConsecutiveFailures: 3},
+		{ID: "reliable", LatencyMS: 25, SourceSpeedBPS: 7500, SourceSessions: 3, SuccessCount: 40, FailureCount: 2},
+	}
+	SortCandidates(nodes, domain.ProxySettings{RoutingMode: domain.PolicySmart})
+	if nodes[0].ID != "reliable" {
+		t.Fatalf("smart policy should prefer the proven reliable node, got %s", nodes[0].ID)
+	}
+}
+
+func TestObservedReliabilityUsesPrior(t *testing.T) {
+	untested := observedReliability(domain.ProxyNodeRead{})
+	oneSuccess := observedReliability(domain.ProxyNodeRead{SuccessCount: 1})
+	proven := observedReliability(domain.ProxyNodeRead{SuccessCount: 30, FailureCount: 1})
+	if !(untested < oneSuccess && oneSuccess < proven) {
+		t.Fatalf("unexpected reliability ordering: untested=%f one=%f proven=%f", untested, oneSuccess, proven)
+	}
+}
+
+func TestConsecutiveFailurePenaltyIsCapped(t *testing.T) {
+	if got := consecutiveFailurePenalty(0); got != 0 {
+		t.Fatalf("zero failures penalty = %f", got)
+	}
+	if got := consecutiveFailurePenalty(100); got != 0.32 {
+		t.Fatalf("penalty cap = %f, want 0.32", got)
+	}
+}
